@@ -245,8 +245,9 @@ async function testAvailableModelParameterGrouping(modules: TestModules) {
     const model = models.find((candidate) => candidate.id === id)!;
     assertArrayEqual(
       Object.keys(model.variants),
-      ["none", "low", "medium", "high", "xhigh", "max"],
-      `Expected non-thinking none plus thinking effort variants on ${id}`,
+      ["none", "low", "medium", "medium-thinking-off", "high", "high-thinking-off",
+        "xhigh", "xhigh-thinking-off", "max", "max-thinking-off"],
+      `Expected every advertised thinking/effort pair once on ${id}`,
     );
     assertEqual(
       model.variants.none?.parameters.find((parameter) => parameter.id === "thinking")
@@ -260,6 +261,17 @@ async function testAvailableModelParameterGrouping(modules: TestModules) {
       "true",
       `Expected effort variants to keep thinking on ${id}`,
     );
+    assertEqual(model.defaultSelection.publicId, "claude-opus-4-8-thinking-high", "Cursor's default stays unchanged");
+    for (const effort of ["low", "medium", "high", "xhigh", "max"]) {
+      const key = effort === "low" ? "none" : `${effort}-thinking-off`;
+      const off = modules.resolveCursorModelSelection(models, id, key)!;
+      assertEqual(off.publicId, `claude-opus-4-8-${effort}`, "Expected the advertised non-thinking wire ID");
+      assertEqual(off.maxMode, id.endsWith("-1m"), "Expected the selected context mode");
+      const values = Object.fromEntries(off.parameters.map((p) => [p.id, p.value]));
+      assertEqual(values.thinking, "false", "Expected explicit thinking=false");
+      assertEqual(values.effort, effort, "Expected selected effort even with thinking off");
+      assertEqual(values.context, off.maxMode ? "1m" : "300k", "Expected the selected context window");
+    }
   }
   assertEqual(
     models.find((model) => model.id === "claude-opus-4-8-1m")?.name,
@@ -278,6 +290,8 @@ async function testAvailableModelParameterGrouping(modules: TestModules) {
     ["claude-opus-4-8"],
     "Expected restricted Thinking availability to stay on the base model",
   );
+  assertArrayEqual(Object.keys(thinkingOnly[0]!.variants), ["low", "medium", "high", "xhigh", "max"],
+    "Expected no thinking-off choices when Cursor only advertises thinking=true");
 
   const edgeModels = modules.normalizeAvailableModels([
     {
